@@ -108,12 +108,20 @@ EOF
 
 function enable_foreign_arch_execution {
   [ "$ARCH" == "$HOST_ARCH" ] && return
+  # Native support for foreign archs (e.g. armhf on arm64) depends on the runner's CPU
+  lscpu | grep -E '^(Architecture|Vendor ID|Model name|BIOS Model name):' || true
   if arch-test "$ARCH"; then
     ici_log "$(ici_colorize GREEN "Host can execute $ARCH natively")"
     return
   fi
   DEBIAN_FRONTEND=noninteractive ici_cmd "${APT_QUIET[@]}" ici_apt_install qemu-user-static binfmt-support
   ici_asroot update-binfmts --enable
+  # qemu-user-static doesn't register binfmt handlers for architectures of the host's own
+  # family (e.g. arm on arm64), assuming the CPU runs them natively. Not all arm64 CPUs do.
+  if ! arch-test "$ARCH" && [ "$ARCH" == armhf ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
+    printf '%s\n' ':qemu-arm:M::\x7f\x45\x4c\x46\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-arm-static:F' |
+      ici_asroot tee /proc/sys/fs/binfmt_misc/register > /dev/null
+  fi
   arch-test "$ARCH" || ici_exit 1 gha_error "Cannot execute $ARCH binaries, even with qemu"
   ici_log "$(ici_colorize YELLOW "Executing $ARCH binaries via qemu emulation")"
 }
