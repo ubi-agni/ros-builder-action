@@ -167,6 +167,13 @@ EOF
     "$DEB_DISTRO" "$chroot_folder" \
     "deb $DISTRIBUTION_REPO $DEB_DISTRO main universe"
 
+  # On armhf, uname -m must not report aarch64. arm64 kernels reject the linux32 personality
+  # if the CPU lacks AArch32 support, but then qemu emulates armhf and reports armv7l anyway.
+  local personality=""
+  if [ "$ARCH" == armhf ] && setarch linux32 true 2> /dev/null; then
+    personality="personality=linux32"
+  fi
+
   ici_log
   ici_color_output BOLD "Write schroot config"
   cat <<- EOF | ici_asroot tee /etc/schroot/chroot.d/sbuild
@@ -177,7 +184,7 @@ profile=sbuild
 type=directory
 directory=$chroot_folder
 union-type=overlay
-$( [ "$ARCH" == armhf ] && echo "personality=linux32" )
+$personality
 EOF
   # sbuild-rw: writable sbuild
   sed -e 's#\(union-type\)=overlay#\1=none#' -e 's#\[sbuild\]#[sbuild-rw]#'\
